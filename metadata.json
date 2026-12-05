@@ -1,0 +1,6 @@
+{
+  "name": "FundGrid",
+  "description": "Multi-tenant university crowdfunding and Giving Day platform with USC as flagship institution, role-based administration, international multi-currency giving, and automated tax receipts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

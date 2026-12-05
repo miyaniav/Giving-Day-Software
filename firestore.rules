@@ -1,0 +1,806 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Connection test endpoint for startup offline detection
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // =========================================================================
+    // Global Hardened Primitives
+    // =========================================================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSlug(slug) {
+      return slug is string && slug.size() >= 2 && slug.size() <= 80 && slug.matches('^[a-z0-9\\-]+$');
+    }
+
+    function isValidHttpsOrEmpty(url) {
+      return url is string && url.size() <= 500 && (url == '' || url.matches('^https://.*'));
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    function isBootstrapOwner() {
+      return isVerified() && request.auth.token.email == 'chris@inthewindav.com';
+    }
+
+    function isPlatformAdmin() {
+      return isBootstrapOwner() || (
+        isVerified() &&
+        exists(/databases/$(database)/documents/platformAdmins/$(request.auth.uid))
+      );
+    }
+
+    function universityExists(uniId) {
+      return exists(/databases/$(database)/documents/universities/$(uniId)) ||
+        existsAfter(/databases/$(database)/documents/universities/$(uniId));
+    }
+
+    function campaignExists(uniId, campaignId) {
+      return exists(/databases/$(database)/documents/universities/$(uniId)/campaigns/$(campaignId)) ||
+        existsAfter(/databases/$(database)/documents/universities/$(uniId)/campaigns/$(campaignId));
+    }
+
+    function isUniversityOwner(uniId) {
+      return isVerified() &&
+        exists(/databases/$(database)/documents/universities/$(uniId)) &&
+        get(/databases/$(database)/documents/universities/$(uniId)).data.ownerUid == request.auth.uid;
+    }
+
+    function isUniversityStaff(uniId) {
+      return isVerified() && (
+        isUniversityOwner(uniId) ||
+        (
+          exists(/databases/$(database)/documents/universities/$(uniId)/members/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/universities/$(uniId)/members/$(request.auth.uid)).data.status == 'active'
+        )
+      );
+    }
+
+    function universityStaffRole(uniId) {
+      return get(/databases/$(database)/documents/universities/$(uniId)/members/$(request.auth.uid)).data.role;
+    }
+
+    function isUniversityAdmin(uniId) {
+      return isPlatformAdmin() || isUniversityOwner(uniId) || (
+        isUniversityStaff(uniId) && universityStaffRole(uniId) == 'university_admin'
+      );
+    }
+
+    function isUniversityCampaignEditor(uniId) {
+      return isPlatformAdmin() || isUniversityOwner(uniId) || (
+        isUniversityStaff(uniId) &&
+        universityStaffRole(uniId) in ['university_admin', 'campaign_manager', 'development_officer']
+      );
+    }
+
+    function isUniversityFinanceOrAdmin(uniId) {
+      return isPlatformAdmin() || isUniversityOwner(uniId) || (
+        isUniversityStaff(uniId) &&
+        universityStaffRole(uniId) in ['university_admin', 'finance_personnel']
+      );
+    }
+
+    // =========================================================================
+    // Validation Blueprints (Anti-Update-Gap Helpers)
+    // =========================================================================
+    function isValidUser(data, uid) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoUrl', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlatformAdmin(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'role', 'createdAt'])
+        && isValidId(data.uid)
+        && data.uid == uid
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.role in ['platform_owner', 'platform_support']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSubscriptionPlan(data, planId) {
+      return data.keys().hasAll(['id', 'name', 'monthlyPriceUsd', 'annualPriceUsd', 'transactionFeePercent', 'maxUsers', 'maxCampaigns', 'storageLimitMb', 'enterpriseApprovalRequired', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'audience', 'monthlyPriceUsd', 'annualPriceUsd', 'transactionFeePercent', 'maxUsers', 'maxCampaigns', 'storageLimitMb', 'enterpriseApprovalRequired', 'updatedAt'])
+        && isValidId(data.id) && data.id == planId
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && (!('audience' in data) || (data.audience is string && data.audience.size() <= 120))
+        && data.monthlyPriceUsd is number && data.monthlyPriceUsd >= 0
+        && data.annualPriceUsd is number && data.annualPriceUsd >= 0
+        && data.transactionFeePercent is number && data.transactionFeePercent >= 0 && data.transactionFeePercent <= 15
+        && data.maxUsers is number && data.maxUsers >= 1
+        && data.maxCampaigns is number && data.maxCampaigns >= 1
+        && data.storageLimitMb is number && data.storageLimitMb >= 100
+        && data.enterpriseApprovalRequired is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUniversity(data, uniId) {
+      return data.keys().hasAll([
+          'id', 'slug', 'name', 'shortName', 'ein', 'primaryColor', 'accentColor',
+          'settlementCurrency', 'planId', 'billingCycle', 'onboardingStatus',
+          'paymentProcessor', 'processorConnected', 'activeUsers', 'maxUsers',
+          'storageUsedMb', 'storageLimitMb', 'licenseRenewalDate', 'ownerUid',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'slug', 'name', 'shortName', 'tagline', 'ein', 'location',
+          'primaryColor', 'accentColor', 'settlementCurrency', 'planId', 'billingCycle',
+          'onboardingStatus', 'paymentProcessor', 'processorConnected',
+          'merchantAccountId', 'settlementSchedule',
+          'plaidConnected', 'plaidInstitutionName', 'plaidAccountName', 'plaidAccountMask',
+          'plaidAccountSubtype', 'plaidItemId', 'plaidAccountId', 'payoutRoutingLast4',
+          'activeUsers', 'maxUsers', 'storageUsedMb', 'storageLimitMb', 'licenseRenewalDate',
+          'ownerUid', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id == uniId
+        && isValidSlug(data.slug)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 140
+        && data.shortName is string && data.shortName.size() >= 2 && data.shortName.size() <= 32
+        && (!('tagline' in data) || (data.tagline is string && data.tagline.size() <= 200))
+        && data.ein is string && data.ein.size() >= 2 && data.ein.size() <= 32
+        && (!('location' in data) || (data.location is string && data.location.size() <= 100))
+        && data.primaryColor is string && data.primaryColor.size() == 7 && data.primaryColor.matches('^#[0-9a-fA-F]{6}$')
+        && data.accentColor is string && data.accentColor.size() == 7 && data.accentColor.matches('^#[0-9a-fA-F]{6}$')
+        && data.settlementCurrency in ['USD', 'EUR', 'GBP', 'CAD', 'AUD']
+        && data.planId in ['starter', 'growth', 'enterprise']
+        && data.billingCycle in ['monthly', 'annual']
+        && data.onboardingStatus in ['active', 'pending_enterprise_approval', 'onboarding', 'suspended']
+        && data.paymentProcessor in ['stripe_connect', 'adyen_global', 'paypal_enterprise']
+        && data.processorConnected is bool
+        && (!('merchantAccountId' in data) || (data.merchantAccountId is string && data.merchantAccountId.size() <= 64))
+        && (!('settlementSchedule' in data) || (data.settlementSchedule in ['daily', 'weekly', 'monthly']))
+        && (!('plaidConnected' in data) || data.plaidConnected is bool)
+        && (!('plaidInstitutionName' in data) || (data.plaidInstitutionName is string && data.plaidInstitutionName.size() <= 100))
+        && (!('plaidAccountName' in data) || (data.plaidAccountName is string && data.plaidAccountName.size() <= 100))
+        && (!('plaidAccountMask' in data) || (data.plaidAccountMask is string && data.plaidAccountMask.size() <= 8))
+        && (!('plaidAccountSubtype' in data) || (data.plaidAccountSubtype is string && data.plaidAccountSubtype.size() <= 32))
+        && (!('plaidItemId' in data) || (data.plaidItemId is string && data.plaidItemId.size() <= 128))
+        && (!('plaidAccountId' in data) || (data.plaidAccountId is string && data.plaidAccountId.size() <= 128))
+        && (!('payoutRoutingLast4' in data) || (data.payoutRoutingLast4 is string && data.payoutRoutingLast4.size() <= 8))
+        && data.activeUsers is number && data.activeUsers >= 0
+        && data.maxUsers is number && data.maxUsers >= 1
+        && data.storageUsedMb is number && data.storageUsedMb >= 0
+        && data.storageLimitMb is number && data.storageLimitMb >= 100
+        && data.licenseRenewalDate is string && data.licenseRenewalDate.size() >= 4 && data.licenseRenewalDate.size() <= 32
+        && isValidId(data.ownerUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUniversityMember(data, uniId, uid) {
+      return data.keys().hasAll(['uid', 'universityId', 'email', 'displayName', 'role', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'universityId', 'email', 'displayName', 'role', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid) && data.uid == uid
+        && isValidId(data.universityId) && data.universityId == uniId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['university_admin', 'development_officer', 'campaign_manager', 'finance_personnel']
+        && data.status in ['active', 'invited', 'revoked']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCampaign(data, uniId, campaignId) {
+      return data.keys().hasAll([
+          'id', 'universityId', 'slug', 'title', 'schoolOrUnit', 'summary',
+          'goalUsd', 'raisedUsd', 'donorCount', 'isGivingDay', 'status',
+          'endsAtIso', 'imageKey', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'universityId', 'slug', 'title', 'schoolOrUnit', 'summary',
+          'goalUsd', 'raisedUsd', 'donorCount', 'isGivingDay', 'multiplierLabel',
+          'status', 'startsAtIso', 'endsAtIso', 'imageKey', 'customImageUrl', 'videoUrl',
+          'donationPresets', 'customCallout', 'allowTribute', 'allowPledge',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id == campaignId
+        && isValidId(data.universityId) && data.universityId == uniId
+        && isValidSlug(data.slug)
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 140
+        && data.schoolOrUnit is string && data.schoolOrUnit.size() >= 2 && data.schoolOrUnit.size() <= 100
+        && data.summary is string && data.summary.size() >= 10 && data.summary.size() <= 600
+        && data.goalUsd is number && data.goalUsd > 0
+        && data.raisedUsd is number && data.raisedUsd >= 0
+        && data.donorCount is number && data.donorCount >= 0
+        && data.isGivingDay is bool
+        && (!('multiplierLabel' in data) || (data.multiplierLabel is string && data.multiplierLabel.size() <= 64))
+        && data.status in ['active', 'scheduled', 'completed', 'paused']
+        && (!('startsAtIso' in data) || (data.startsAtIso is string && data.startsAtIso.size() <= 40))
+        && data.endsAtIso is string && data.endsAtIso.size() >= 4 && data.endsAtIso.size() <= 40
+        && data.imageKey in ['hero_usc', 'engineering', 'medical', 'scholarships', 'lakeside']
+        && (!('customImageUrl' in data) || isValidHttpsOrEmpty(data.customImageUrl))
+        && (!('videoUrl' in data) || isValidHttpsOrEmpty(data.videoUrl))
+        && (!('donationPresets' in data) || (data.donationPresets is list && data.donationPresets.size() >= 1 && data.donationPresets.size() <= 6 && data.donationPresets[0] is number))
+        && (!('customCallout' in data) || (data.customCallout is string && data.customCallout.size() <= 200))
+        && (!('allowTribute' in data) || data.allowTribute is bool)
+        && (!('allowPledge' in data) || data.allowPledge is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPeerPage(data, uniId, peerId) {
+      return data.keys().hasAll([
+          'id', 'universityId', 'campaignId', 'creatorUid', 'ambassadorName',
+          'affiliation', 'story', 'goalUsd', 'raisedUsd', 'donorCount',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'universityId', 'campaignId', 'creatorUid', 'ambassadorName',
+          'affiliation', 'story', 'goalUsd', 'raisedUsd', 'donorCount',
+          'referralVisits', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id == peerId
+        && isValidId(data.universityId) && data.universityId == uniId
+        && isValidId(data.campaignId)
+        && isValidId(data.creatorUid)
+        && data.ambassadorName is string && data.ambassadorName.size() >= 2 && data.ambassadorName.size() <= 100
+        && data.affiliation is string && data.affiliation.size() >= 2 && data.affiliation.size() <= 80
+        && data.story is string && data.story.size() >= 10 && data.story.size() <= 500
+        && data.goalUsd is number && data.goalUsd > 0
+        && data.raisedUsd is number && data.raisedUsd >= 0
+        && data.donorCount is number && data.donorCount >= 0
+        && (!('referralVisits' in data) || (data.referralVisits is number && data.referralVisits >= 0))
+        && data.status in ['active', 'pending', 'archived']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMatchingPool(data, uniId, poolId) {
+      return data.keys().hasAll([
+          'id', 'universityId', 'campaignId', 'sponsorName', 'ratioLabel',
+          'poolCapUsd', 'matchedUsd', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'universityId', 'campaignId', 'sponsorName', 'ratioLabel',
+          'matchType', 'matchPercent', 'departmentScope', 'challengeStartIso', 'challengeEndIso',
+          'poolCapUsd', 'matchedUsd', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id == poolId
+        && isValidId(data.universityId) && data.universityId == uniId
+        && isValidId(data.campaignId)
+        && data.sponsorName is string && data.sponsorName.size() >= 2 && data.sponsorName.size() <= 120
+        && data.ratioLabel in ['1:1', '2:1', '3:1', '50%', '100%', '200%']
+        && (!('matchType' in data) || (data.matchType in ['dollar_for_dollar', 'percentage']))
+        && (!('matchPercent' in data) || (data.matchPercent is number && data.matchPercent >= 10 && data.matchPercent <= 500))
+        && (!('departmentScope' in data) || (data.departmentScope is string && data.departmentScope.size() <= 100))
+        && (!('challengeStartIso' in data) || (data.challengeStartIso is string && data.challengeStartIso.size() <= 40))
+        && (!('challengeEndIso' in data) || (data.challengeEndIso is string && data.challengeEndIso.size() <= 40))
+        && data.poolCapUsd is number && data.poolCapUsd > 0
+        && data.matchedUsd is number && data.matchedUsd >= 0 && data.matchedUsd <= data.poolCapUsd
+        && data.status in ['active', 'exhausted', 'pending_verification']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDonation(data, uniId, donationId) {
+      return data.keys().hasAll([
+          'id', 'universityId', 'campaignId', 'donorUid', 'publicDisplayName',
+          'donorCurrency', 'donorAmount', 'fxRateToUsd', 'amountUsd', 'feeUsd',
+          'netUsd', 'feeCovered', 'frequency', 'receiptNumber', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'universityId', 'campaignId', 'donorUid', 'publicDisplayName',
+          'affiliation', 'donorCurrency', 'donorAmount', 'fxRateToUsd', 'amountUsd',
+          'feeUsd', 'netUsd', 'feeCovered', 'frequency',
+          'paymentMethod', 'paymentToken', 'paymentLast4', 'paymentBrand',
+          'plaidInstitutionName', 'plaidVerified',
+          'pledgeTotalInstallments', 'pledgeInstallmentAmountUsd',
+          'tributeType', 'tributeHonoree', 'referralSource',
+          'peerPageId', 'employerMatchName', 'receiptNumber', 'createdAt'
+        ])
+        && isValidId(data.id) && data.id == donationId
+        && isValidId(data.universityId) && data.universityId == uniId
+        && isValidId(data.campaignId)
+        && isValidId(data.donorUid)
+        && data.publicDisplayName is string && data.publicDisplayName.size() >= 1 && data.publicDisplayName.size() <= 100
+        && (!('affiliation' in data) || (data.affiliation is string && data.affiliation.size() <= 80))
+        && data.donorCurrency in ['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'JPY', 'SGD', 'INR']
+        && data.donorAmount is number && data.donorAmount > 0
+        && data.fxRateToUsd is number && data.fxRateToUsd > 0
+        && data.amountUsd is number && data.amountUsd > 0 && data.amountUsd <= 1000000
+        && data.feeUsd is number && data.feeUsd >= 0
+        && data.netUsd is number && data.netUsd > 0
+        && data.feeCovered is bool
+        && data.frequency in ['one_time', 'monthly', 'quarterly', 'annual', 'pledge']
+        && (!('paymentMethod' in data) || (data.paymentMethod in ['card', 'ach', 'wallet']))
+        && (!('paymentToken' in data) || (data.paymentToken is string && data.paymentToken.size() <= 80 && data.paymentToken.matches('^(pm|ach|wal)_tok_[a-zA-Z0-9_\\-]+$')))
+        && (!('paymentLast4' in data) || (data.paymentLast4 is string && data.paymentLast4.size() <= 8))
+        && (!('paymentBrand' in data) || (data.paymentBrand is string && data.paymentBrand.size() <= 32))
+        && (!('plaidInstitutionName' in data) || (data.plaidInstitutionName is string && data.plaidInstitutionName.size() <= 100))
+        && (!('plaidVerified' in data) || data.plaidVerified is bool)
+        && (!('pledgeTotalInstallments' in data) || (data.pledgeTotalInstallments is number && data.pledgeTotalInstallments >= 1 && data.pledgeTotalInstallments <= 24))
+        && (!('pledgeInstallmentAmountUsd' in data) || (data.pledgeInstallmentAmountUsd is number && data.pledgeInstallmentAmountUsd > 0))
+        && (!('tributeType' in data) || (data.tributeType in ['none', 'honor', 'memory']))
+        && (!('tributeHonoree' in data) || (data.tributeHonoree is string && data.tributeHonoree.size() <= 120))
+        && (!('referralSource' in data) || (data.referralSource in ['direct', 'email', 'linkedin', 'x', 'qr_code']))
+        && (!('peerPageId' in data) || (data.peerPageId is string && data.peerPageId.size() <= 64))
+        && (!('employerMatchName' in data) || (data.employerMatchName is string && data.employerMatchName.size() <= 120))
+        && data.receiptNumber is string && data.receiptNumber.size() >= 4 && data.receiptNumber.size() <= 48
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDonorRecord(data, uniId, recordId) {
+      return data.keys().hasAll([
+          'id', 'universityId', 'donorUid', 'fullName', 'email', 'country',
+          'preferredCurrency', 'totalGivenUsd', 'giftCount', 'recurringFrequency',
+          'retentionStatus', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'universityId', 'donorUid', 'fullName', 'email', 'country',
+          'preferredCurrency', 'totalGivenUsd', 'giftCount', 'recurringFrequency',
+          'nextReminderDate', 'lastReceiptNumber', 'retentionStatus',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id == recordId
+        && isValidId(data.universityId) && data.universityId == uniId
+        && isValidId(data.donorUid)
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.country is string && data.country.size() >= 2 && data.country.size() <= 80
+        && data.preferredCurrency in ['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'JPY', 'SGD', 'INR']
+        && data.totalGivenUsd is number && data.totalGivenUsd >= 0
+        && data.giftCount is number && data.giftCount >= 0
+        && data.recurringFrequency in ['none', 'monthly', 'quarterly', 'annual', 'pledge']
+        && (!('nextReminderDate' in data) || (data.nextReminderDate is string && data.nextReminderDate.size() <= 32))
+        && (!('lastReceiptNumber' in data) || (data.lastReceiptNumber is string && data.lastReceiptNumber.size() <= 48))
+        && data.retentionStatus in ['healthy', 'reminder_due', 'paused']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReminderLog(data, uniId, logId) {
+      return data.keys().hasAll(['id', 'universityId', 'donorRecordId', 'recipientName', 'templateType', 'subject', 'status', 'createdAt'])
+        && data.keys().hasOnly(['id', 'universityId', 'donorRecordId', 'recipientName', 'channel', 'templateType', 'subject', 'status', 'createdAt'])
+        && isValidId(data.id) && data.id == logId
+        && isValidId(data.universityId) && data.universityId == uniId
+        && isValidId(data.donorRecordId)
+        && data.recipientName is string && data.recipientName.size() >= 2 && data.recipientName.size() <= 120
+        && (!('channel' in data) || (data.channel in ['email', 'sms']))
+        && data.templateType in ['recurring_renewal', 'tax_receipt', 'giving_day_nudge', 'sms_power_hour']
+        && data.subject is string && data.subject.size() >= 3 && data.subject.size() <= 180
+        && data.status in ['sent', 'scheduled']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCrmIntegration(data, uniId, integrationId) {
+      return data.keys().hasAll(['id', 'universityId', 'provider', 'displayName', 'connected', 'syncMode', 'recordsSynced', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'universityId', 'provider', 'displayName', 'connected', 'syncMode', 'recordsSynced', 'updatedAt'])
+        && isValidId(data.id) && data.id == integrationId
+        && isValidId(data.universityId) && data.universityId == uniId
+        && data.provider in ['slate', 'salesforce_edu', 'blackbaud_renxt', 'hubspot']
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 100
+        && data.connected is bool
+        && data.syncMode in ['realtime', 'hourly', 'daily']
+        && data.recordsSynced is number && data.recordsSynced >= 0
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupportTicket(data, ticketId) {
+      return data.keys().hasAll(['id', 'universityId', 'universityName', 'createdByUid', 'subject', 'category', 'priority', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'universityId', 'universityName', 'createdByUid', 'subject', 'category', 'priority', 'status', 'resolutionNote', 'createdAt', 'updatedAt'])
+        && isValidId(data.id) && data.id == ticketId
+        && isValidId(data.universityId)
+        && data.universityName is string && data.universityName.size() >= 2 && data.universityName.size() <= 140
+        && isValidId(data.createdByUid)
+        && data.subject is string && data.subject.size() >= 4 && data.subject.size() <= 160
+        && data.category in ['billing', 'onboarding', 'gateway', 'crm_sync', 'technical']
+        && data.priority in ['low', 'medium', 'high', 'urgent']
+        && data.status in ['open', 'in_progress', 'resolved']
+        && (!('resolutionNote' in data) || (data.resolutionNote is string && data.resolutionNote.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Rules
+    // =========================================================================
+
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isPlatformAdmin());
+      allow list: if isPlatformAdmin();
+      allow create: if isValidId(uid) && isOwner(uid)
+        && isValidUser(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(uid) && isValidUser(incoming(), uid)
+        && (isOwner(uid) || isPlatformAdmin())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'updatedAt']);
+      allow delete: if isValidId(uid) && isPlatformAdmin();
+    }
+
+    match /platformAdmins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isPlatformAdmin());
+      allow list: if isPlatformAdmin();
+      allow create: if isValidId(uid) && isPlatformAdmin()
+        && isValidPlatformAdmin(incoming(), uid)
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(uid) && isPlatformAdmin()
+        && isValidPlatformAdmin(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(uid) && isPlatformAdmin();
+    }
+
+    match /subscriptionPlans/{planId} {
+      allow get: if isValidId(planId);
+      allow list: if true;
+      allow create, update: if isValidId(planId) && isPlatformAdmin()
+        && isValidSubscriptionPlan(incoming(), planId)
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(planId) && isPlatformAdmin();
+    }
+
+    match /universities/{uniId} {
+      allow get: if isValidId(uniId);
+      allow list: if true;
+
+      allow create: if isValidId(uniId) && isVerified()
+        && isValidUniversity(incoming(), uniId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isPlatformAdmin() || (
+            incoming().ownerUid == request.auth.uid &&
+            (
+              (incoming().planId == 'enterprise' && incoming().onboardingStatus == 'pending_enterprise_approval') ||
+              (incoming().planId in ['starter', 'growth'] && incoming().onboardingStatus in ['onboarding', 'active'])
+            )
+          )
+        );
+
+      allow update: if isValidId(uniId) && isVerified()
+        && isValidUniversity(incoming(), uniId)
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isPlatformAdmin() || (
+            isUniversityAdmin(uniId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'shortName', 'tagline', 'location', 'primaryColor', 'accentColor',
+              'settlementCurrency', 'paymentProcessor', 'processorConnected',
+              'merchantAccountId', 'settlementSchedule',
+              'plaidConnected', 'plaidInstitutionName', 'plaidAccountName', 'plaidAccountMask',
+              'plaidAccountSubtype', 'plaidItemId', 'plaidAccountId', 'payoutRoutingLast4',
+              'onboardingStatus', 'updatedAt'
+            ]) &&
+            (existing().onboardingStatus != 'pending_enterprise_approval' || incoming().onboardingStatus == 'pending_enterprise_approval') &&
+            incoming().onboardingStatus != 'suspended'
+          ) || (
+            isUniversityFinanceOrAdmin(uniId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'paymentProcessor', 'processorConnected', 'merchantAccountId', 'settlementSchedule',
+              'plaidConnected', 'plaidInstitutionName', 'plaidAccountName', 'plaidAccountMask',
+              'plaidAccountSubtype', 'plaidItemId', 'plaidAccountId', 'payoutRoutingLast4',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(uniId) && isPlatformAdmin();
+
+      match /members/{uid} {
+        allow get: if isValidId(uniId) && isValidId(uid) && (isOwner(uid) || isUniversityStaff(uniId) || isPlatformAdmin());
+        allow list: if isUniversityStaff(uniId) || isPlatformAdmin();
+
+        allow create: if isValidId(uniId) && isValidId(uid) && isVerified()
+          && universityExists(uniId)
+          && isValidUniversityMember(incoming(), uniId, uid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            isPlatformAdmin() ||
+            isUniversityAdmin(uniId) ||
+            (
+              uid == request.auth.uid &&
+              incoming().role == 'university_admin' &&
+              (
+                (exists(/databases/$(database)/documents/universities/$(uniId)) && get(/databases/$(database)/documents/universities/$(uniId)).data.ownerUid == request.auth.uid) ||
+                (existsAfter(/databases/$(database)/documents/universities/$(uniId)) && getAfter(/databases/$(database)/documents/universities/$(uniId)).data.ownerUid == request.auth.uid)
+              )
+            )
+          );
+
+        allow update: if isValidId(uniId) && isValidId(uid) && isVerified()
+          && isValidUniversityMember(incoming(), uniId, uid)
+          && incoming().uid == existing().uid
+          && incoming().universityId == existing().universityId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (isPlatformAdmin() || isUniversityAdmin(uniId))
+          && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'displayName', 'updatedAt']);
+
+        allow delete: if isValidId(uniId) && isValidId(uid) && (isPlatformAdmin() || isUniversityAdmin(uniId));
+      }
+
+      match /campaigns/{campaignId} {
+        allow get: if isValidId(uniId) && isValidId(campaignId);
+        allow list: if true;
+
+        allow create: if isValidId(uniId) && isValidId(campaignId) && isVerified()
+          && universityExists(uniId)
+          && isValidCampaign(incoming(), uniId, campaignId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isUniversityCampaignEditor(uniId);
+
+        allow update: if isValidId(uniId) && isValidId(campaignId) && isVerified()
+          && isValidCampaign(incoming(), uniId, campaignId)
+          && incoming().id == existing().id
+          && incoming().universityId == existing().universityId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isPlatformAdmin() ||
+            (
+              isUniversityCampaignEditor(uniId) &&
+              existing().status != 'completed' &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'title', 'schoolOrUnit', 'summary', 'goalUsd', 'isGivingDay',
+                'multiplierLabel', 'status', 'startsAtIso', 'endsAtIso', 'imageKey',
+                'customImageUrl', 'videoUrl', 'donationPresets', 'customCallout',
+                'allowTribute', 'allowPledge', 'updatedAt'
+              ])
+            ) ||
+            (
+              existing().status == 'active' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['raisedUsd', 'donorCount', 'updatedAt']) &&
+              incoming().raisedUsd > existing().raisedUsd &&
+              incoming().raisedUsd <= existing().raisedUsd + 1000000 &&
+              incoming().donorCount == existing().donorCount + 1
+            )
+          );
+
+        allow delete: if isValidId(uniId) && isValidId(campaignId) && isUniversityAdmin(uniId);
+      }
+
+      match /peerPages/{peerId} {
+        allow get: if isValidId(uniId) && isValidId(peerId);
+        allow list: if true;
+
+        allow create: if isValidId(uniId) && isValidId(peerId) && isVerified()
+          && universityExists(uniId)
+          && campaignExists(uniId, incoming().campaignId)
+          && isValidPeerPage(incoming(), uniId, peerId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            isPlatformAdmin() ||
+            isUniversityCampaignEditor(uniId) ||
+            (incoming().creatorUid == request.auth.uid && incoming().raisedUsd == 0 && incoming().donorCount == 0 && incoming().status == 'active')
+          );
+
+        allow update: if isValidId(uniId) && isValidId(peerId) && isVerified()
+          && isValidPeerPage(incoming(), uniId, peerId)
+          && incoming().id == existing().id
+          && incoming().universityId == existing().universityId
+          && incoming().creatorUid == existing().creatorUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isPlatformAdmin() ||
+            (
+              (isUniversityCampaignEditor(uniId) || existing().creatorUid == request.auth.uid) &&
+              existing().status != 'archived' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['ambassadorName', 'affiliation', 'story', 'goalUsd', 'status', 'updatedAt'])
+            ) ||
+            (
+              existing().status == 'active' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['raisedUsd', 'donorCount', 'updatedAt']) &&
+              incoming().raisedUsd > existing().raisedUsd &&
+              incoming().raisedUsd <= existing().raisedUsd + 1000000 &&
+              incoming().donorCount == existing().donorCount + 1
+            )
+          );
+
+        allow delete: if isValidId(uniId) && isValidId(peerId) && isUniversityAdmin(uniId);
+      }
+
+      match /matchingPools/{poolId} {
+        allow get: if isValidId(uniId) && isValidId(poolId);
+        allow list: if true;
+
+        allow create: if isValidId(uniId) && isValidId(poolId) && isVerified()
+          && universityExists(uniId)
+          && campaignExists(uniId, incoming().campaignId)
+          && isValidMatchingPool(incoming(), uniId, poolId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isUniversityCampaignEditor(uniId);
+
+        allow update: if isValidId(uniId) && isValidId(poolId) && isVerified()
+          && isValidMatchingPool(incoming(), uniId, poolId)
+          && incoming().id == existing().id
+          && incoming().universityId == existing().universityId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isPlatformAdmin() ||
+            (
+              isUniversityCampaignEditor(uniId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'sponsorName', 'ratioLabel', 'matchType', 'matchPercent',
+                'departmentScope', 'challengeStartIso', 'challengeEndIso',
+                'poolCapUsd', 'status', 'updatedAt'
+              ])
+            ) ||
+            (
+              existing().status == 'active' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['matchedUsd', 'status', 'updatedAt']) &&
+              incoming().matchedUsd >= existing().matchedUsd &&
+              incoming().matchedUsd <= incoming().poolCapUsd
+            )
+          );
+
+        allow delete: if isValidId(uniId) && isValidId(poolId) && isUniversityAdmin(uniId);
+      }
+
+      match /donations/{donationId} {
+        allow get: if isValidId(uniId) && isValidId(donationId);
+        allow list: if true;
+
+        allow create: if isValidId(uniId) && isValidId(donationId) && isVerified()
+          && universityExists(uniId)
+          && campaignExists(uniId, incoming().campaignId)
+          && isValidDonation(incoming(), uniId, donationId)
+          && incoming().createdAt == request.time
+          && (isPlatformAdmin() || isUniversityFinanceOrAdmin(uniId) || incoming().donorUid == request.auth.uid);
+
+        allow update: if isValidId(uniId) && isValidId(donationId)
+          && isPlatformAdmin()
+          && isValidDonation(incoming(), uniId, donationId);
+
+        allow delete: if isValidId(uniId) && isValidId(donationId) && isPlatformAdmin();
+      }
+
+      match /donorRecords/{recordId} {
+        allow get: if isValidId(uniId) && isValidId(recordId) && isVerified()
+          && (existing().donorUid == request.auth.uid || isUniversityStaff(uniId) || isPlatformAdmin());
+        allow list: if isVerified() && (
+          resource.data.donorUid == request.auth.uid ||
+          isUniversityStaff(uniId) ||
+          isPlatformAdmin()
+        );
+
+        allow create: if isValidId(uniId) && isValidId(recordId) && isVerified()
+          && universityExists(uniId)
+          && isValidDonorRecord(incoming(), uniId, recordId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (incoming().donorUid == request.auth.uid || isUniversityStaff(uniId) || isPlatformAdmin());
+
+        allow update: if isValidId(uniId) && isValidId(recordId) && isVerified()
+          && isValidDonorRecord(incoming(), uniId, recordId)
+          && incoming().id == existing().id
+          && incoming().universityId == existing().universityId
+          && incoming().donorUid == existing().donorUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isPlatformAdmin() ||
+            (
+              isUniversityStaff(uniId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'totalGivenUsd', 'giftCount', 'recurringFrequency', 'nextReminderDate',
+                'lastReceiptNumber', 'retentionStatus', 'updatedAt'
+              ])
+            ) ||
+            (
+              existing().donorUid == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'totalGivenUsd', 'giftCount', 'recurringFrequency', 'nextReminderDate',
+                'lastReceiptNumber', 'preferredCurrency', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isValidId(uniId) && isValidId(recordId) && (isUniversityAdmin(uniId) || isPlatformAdmin());
+      }
+
+      match /reminderLogs/{logId} {
+        allow get: if isValidId(uniId) && isValidId(logId) && (isUniversityStaff(uniId) || isPlatformAdmin());
+        allow list: if isUniversityStaff(uniId) || isPlatformAdmin();
+
+        allow create: if isValidId(uniId) && isValidId(logId) && isVerified()
+          && universityExists(uniId)
+          && isValidReminderLog(incoming(), uniId, logId)
+          && incoming().createdAt == request.time
+          && (isUniversityStaff(uniId) || isPlatformAdmin());
+
+        allow update: if isValidId(uniId) && isValidId(logId) && (isUniversityStaff(uniId) || isPlatformAdmin())
+          && isValidReminderLog(incoming(), uniId, logId)
+          && incoming().id == existing().id
+          && incoming().universityId == existing().universityId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+
+        allow delete: if isValidId(uniId) && isValidId(logId) && isPlatformAdmin();
+      }
+
+      match /integrations/{integrationId} {
+        allow get: if isValidId(uniId) && isValidId(integrationId) && (isUniversityStaff(uniId) || isPlatformAdmin());
+        allow list: if isUniversityStaff(uniId) || isPlatformAdmin();
+
+        allow create, update: if isValidId(uniId) && isValidId(integrationId) && isVerified()
+          && universityExists(uniId)
+          && isValidCrmIntegration(incoming(), uniId, integrationId)
+          && incoming().updatedAt == request.time
+          && (isUniversityAdmin(uniId) || isUniversityFinanceOrAdmin(uniId));
+
+        allow delete: if isValidId(uniId) && isValidId(integrationId) && isUniversityAdmin(uniId);
+      }
+    }
+
+    match /supportTickets/{ticketId} {
+      allow get: if isValidId(ticketId) && isVerified()
+        && (existing().createdByUid == request.auth.uid || isPlatformAdmin());
+      allow list: if isVerified() && (
+        resource.data.createdByUid == request.auth.uid ||
+        isPlatformAdmin()
+      );
+
+      allow create: if isValidId(ticketId) && isVerified()
+        && universityExists(incoming().universityId)
+        && isValidSupportTicket(incoming(), ticketId)
+        && (isPlatformAdmin() || (incoming().createdByUid == request.auth.uid && incoming().status == 'open'))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(ticketId) && isVerified()
+        && isValidSupportTicket(incoming(), ticketId)
+        && incoming().id == existing().id
+        && incoming().universityId == existing().universityId
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isPlatformAdmin() || (
+            existing().createdByUid == request.auth.uid &&
+            existing().status != 'resolved' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['subject', 'priority', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(ticketId) && isPlatformAdmin();
+    }
+  }
+}

@@ -1,0 +1,348 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Authenticated user account profile.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "PlatformAdmin": {
+      "title": "PlatformAdmin",
+      "description": "Authorized FundGrid platform owner record.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "role": { "type": "string", "enum": ["platform_owner", "platform_support"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    },
+    "SubscriptionPlan": {
+      "title": "SubscriptionPlan",
+      "description": "Commercial SaaS subscription tier for universities.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "audience": { "type": "string", "maxLength": 120 },
+        "monthlyPriceUsd": { "type": "number" },
+        "annualPriceUsd": { "type": "number" },
+        "transactionFeePercent": { "type": "number" },
+        "maxUsers": { "type": "number" },
+        "maxCampaigns": { "type": "number" },
+        "storageLimitMb": { "type": "number" },
+        "enterpriseApprovalRequired": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "monthlyPriceUsd", "annualPriceUsd", "transactionFeePercent", "maxUsers", "maxCampaigns", "storageLimitMb", "enterpriseApprovalRequired", "updatedAt"]
+    },
+    "University": {
+      "title": "University",
+      "description": "White-label higher-education tenant configured on FundGrid.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-z0-9\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "shortName": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "tagline": { "type": "string", "maxLength": 200 },
+        "ein": { "type": "string", "maxLength": 32 },
+        "location": { "type": "string", "maxLength": 100 },
+        "primaryColor": { "type": "string", "maxLength": 16, "pattern": "^#[0-9a-fA-F]{6}$" },
+        "accentColor": { "type": "string", "maxLength": 16, "pattern": "^#[0-9a-fA-F]{6}$" },
+        "settlementCurrency": { "type": "string", "enum": ["USD", "EUR", "GBP", "CAD", "AUD"] },
+        "planId": { "type": "string", "enum": ["starter", "growth", "enterprise"] },
+        "billingCycle": { "type": "string", "enum": ["monthly", "annual"] },
+        "onboardingStatus": { "type": "string", "enum": ["active", "pending_enterprise_approval", "onboarding", "suspended"] },
+        "paymentProcessor": { "type": "string", "enum": ["stripe_connect", "adyen_global", "paypal_enterprise"] },
+        "processorConnected": { "type": "boolean" },
+        "merchantAccountId": { "type": "string", "maxLength": 64 },
+        "settlementSchedule": { "type": "string", "enum": ["daily", "weekly", "monthly"] },
+        "plaidConnected": { "type": "boolean" },
+        "plaidInstitutionName": { "type": "string", "maxLength": 100 },
+        "plaidAccountName": { "type": "string", "maxLength": 100 },
+        "plaidAccountMask": { "type": "string", "maxLength": 8 },
+        "plaidAccountSubtype": { "type": "string", "maxLength": 32 },
+        "plaidItemId": { "type": "string", "maxLength": 128 },
+        "plaidAccountId": { "type": "string", "maxLength": 128 },
+        "payoutRoutingLast4": { "type": "string", "maxLength": 8 },
+        "activeUsers": { "type": "number" },
+        "maxUsers": { "type": "number" },
+        "storageUsedMb": { "type": "number" },
+        "storageLimitMb": { "type": "number" },
+        "licenseRenewalDate": { "type": "string", "maxLength": 32 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "slug", "name", "shortName", "ein", "primaryColor", "accentColor", "settlementCurrency", "planId", "billingCycle", "onboardingStatus", "paymentProcessor", "processorConnected", "activeUsers", "maxUsers", "storageUsedMb", "storageLimitMb", "licenseRenewalDate", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "UniversityMember": {
+      "title": "UniversityMember",
+      "description": "University staff role assignment for RBAC.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "universityId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["university_admin", "development_officer", "campaign_manager", "finance_personnel"] },
+        "status": { "type": "string", "enum": ["active", "invited", "revoked"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "universityId", "email", "displayName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "Campaign": {
+      "title": "Campaign",
+      "description": "University crowdfunding or Giving Day campaign with no-code media and checkout customization.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "universityId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-z0-9\\-]+$" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "schoolOrUnit": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "summary": { "type": "string", "minLength": 10, "maxLength": 600 },
+        "goalUsd": { "type": "number" },
+        "raisedUsd": { "type": "number" },
+        "donorCount": { "type": "number" },
+        "isGivingDay": { "type": "boolean" },
+        "multiplierLabel": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["active", "scheduled", "completed", "paused"] },
+        "startsAtIso": { "type": "string", "maxLength": 40 },
+        "endsAtIso": { "type": "string", "maxLength": 40 },
+        "imageKey": { "type": "string", "enum": ["hero_usc", "engineering", "medical", "scholarships", "lakeside"] },
+        "customImageUrl": { "type": "string", "maxLength": 500 },
+        "videoUrl": { "type": "string", "maxLength": 500 },
+        "donationPresets": { "type": "array" },
+        "customCallout": { "type": "string", "maxLength": 200 },
+        "allowTribute": { "type": "boolean" },
+        "allowPledge": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "universityId", "slug", "title", "schoolOrUnit", "summary", "goalUsd", "raisedUsd", "donorCount", "isGivingDay", "status", "endsAtIso", "imageKey", "createdAt", "updatedAt"]
+    },
+    "PeerPage": {
+      "title": "PeerPage",
+      "description": "Peer-to-peer alumni or student ambassador fundraising page.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "universityId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "campaignId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "creatorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ambassadorName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "affiliation": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "story": { "type": "string", "minLength": 10, "maxLength": 500 },
+        "goalUsd": { "type": "number" },
+        "raisedUsd": { "type": "number" },
+        "donorCount": { "type": "number" },
+        "referralVisits": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "pending", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "universityId", "campaignId", "creatorUid", "ambassadorName", "affiliation", "story", "goalUsd", "raisedUsd", "donorCount", "status", "createdAt", "updatedAt"]
+    },
+    "MatchingPool": {
+      "title": "MatchingPool",
+      "description": "Corporate or leadership matching gift challenge supporting dollar-for-dollar, percentage, time-boxed, and department scopes.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "universityId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "campaignId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sponsorName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "ratioLabel": { "type": "string", "enum": ["1:1", "2:1", "3:1", "50%", "100%", "200%"] },
+        "matchType": { "type": "string", "enum": ["dollar_for_dollar", "percentage"] },
+        "matchPercent": { "type": "number" },
+        "departmentScope": { "type": "string", "maxLength": 100 },
+        "challengeStartIso": { "type": "string", "maxLength": 40 },
+        "challengeEndIso": { "type": "string", "maxLength": 40 },
+        "poolCapUsd": { "type": "number" },
+        "matchedUsd": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "exhausted", "pending_verification"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "universityId", "campaignId", "sponsorName", "ratioLabel", "poolCapUsd", "matchedUsd", "status", "createdAt", "updatedAt"]
+    },
+    "Donation": {
+      "title": "Donation",
+      "description": "Publicly safe tokenized gift ledger entry without raw card/account data or donor email/address PII.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "universityId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "campaignId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "donorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "publicDisplayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "affiliation": { "type": "string", "maxLength": 80 },
+        "donorCurrency": { "type": "string", "enum": ["USD", "EUR", "GBP", "CAD", "AUD", "JPY", "SGD", "INR"] },
+        "donorAmount": { "type": "number" },
+        "fxRateToUsd": { "type": "number" },
+        "amountUsd": { "type": "number" },
+        "feeUsd": { "type": "number" },
+        "netUsd": { "type": "number" },
+        "feeCovered": { "type": "boolean" },
+        "frequency": { "type": "string", "enum": ["one_time", "monthly", "quarterly", "annual", "pledge"] },
+        "paymentMethod": { "type": "string", "enum": ["card", "ach", "wallet"] },
+        "paymentToken": { "type": "string", "maxLength": 80, "pattern": "^(pm|ach|wal)_tok_[a-zA-Z0-9_\\-]+$" },
+        "paymentLast4": { "type": "string", "maxLength": 8 },
+        "paymentBrand": { "type": "string", "maxLength": 32 },
+        "plaidInstitutionName": { "type": "string", "maxLength": 100 },
+        "plaidVerified": { "type": "boolean" },
+        "pledgeTotalInstallments": { "type": "number" },
+        "pledgeInstallmentAmountUsd": { "type": "number" },
+        "tributeType": { "type": "string", "enum": ["none", "honor", "memory"] },
+        "tributeHonoree": { "type": "string", "maxLength": 120 },
+        "referralSource": { "type": "string", "enum": ["direct", "email", "linkedin", "x", "qr_code"] },
+        "peerPageId": { "type": "string", "maxLength": 64 },
+        "employerMatchName": { "type": "string", "maxLength": 120 },
+        "receiptNumber": { "type": "string", "minLength": 4, "maxLength": 48 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "universityId", "campaignId", "donorUid", "publicDisplayName", "donorCurrency", "donorAmount", "fxRateToUsd", "amountUsd", "feeUsd", "netUsd", "feeCovered", "frequency", "receiptNumber", "createdAt"]
+    },
+    "DonorRecord": {
+      "title": "DonorRecord",
+      "description": "PII-isolated donor record for tax receipts and recurring retention.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "universityId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "donorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "country": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "preferredCurrency": { "type": "string", "enum": ["USD", "EUR", "GBP", "CAD", "AUD", "JPY", "SGD", "INR"] },
+        "totalGivenUsd": { "type": "number" },
+        "giftCount": { "type": "number" },
+        "recurringFrequency": { "type": "string", "enum": ["none", "monthly", "quarterly", "annual", "pledge"] },
+        "nextReminderDate": { "type": "string", "maxLength": 32 },
+        "lastReceiptNumber": { "type": "string", "maxLength": 48 },
+        "retentionStatus": { "type": "string", "enum": ["healthy", "reminder_due", "paused"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "universityId", "donorUid", "fullName", "email", "country", "preferredCurrency", "totalGivenUsd", "giftCount", "recurringFrequency", "retentionStatus", "createdAt", "updatedAt"]
+    },
+    "ReminderLog": {
+      "title": "ReminderLog",
+      "description": "Automated email and SMS notification dispatch log.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "universityId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "donorRecordId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "channel": { "type": "string", "enum": ["email", "sms"] },
+        "templateType": { "type": "string", "enum": ["recurring_renewal", "tax_receipt", "giving_day_nudge", "sms_power_hour"] },
+        "subject": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "status": { "type": "string", "enum": ["sent", "scheduled"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "universityId", "donorRecordId", "recipientName", "templateType", "subject", "status", "createdAt"]
+    },
+    "CrmIntegration": {
+      "title": "CrmIntegration",
+      "description": "University CRM and payment gateway connector state.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "universityId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "provider": { "type": "string", "enum": ["slate", "salesforce_edu", "blackbaud_renxt", "hubspot"] },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "connected": { "type": "boolean" },
+        "syncMode": { "type": "string", "enum": ["realtime", "hourly", "daily"] },
+        "recordsSynced": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "universityId", "provider", "displayName", "connected", "syncMode", "recordsSynced", "updatedAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Platform support ticket submitted by a university customer.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "universityId": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "universityName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "subject": { "type": "string", "minLength": 4, "maxLength": 160 },
+        "category": { "type": "string", "enum": ["billing", "onboarding", "gateway", "crm_sync", "technical"] },
+        "priority": { "type": "string", "enum": ["low", "medium", "high", "urgent"] },
+        "status": { "type": "string", "enum": ["open", "in_progress", "resolved"] },
+        "resolutionNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "universityId", "universityName", "createdByUid", "subject", "category", "priority", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User profile documents isolated to owner or platform admin."
+    },
+    "/platformAdmins/{uid}": {
+      "schema": { "$ref": "#/entities/PlatformAdmin" },
+      "description": "Platform owner authorization records."
+    },
+    "/subscriptionPlans/{planId}": {
+      "schema": { "$ref": "#/entities/SubscriptionPlan" },
+      "description": "Commercial subscription plan catalog."
+    },
+    "/universities/{uniId}": {
+      "schema": { "$ref": "#/entities/University" },
+      "description": "Multi-tenant university configuration, white-label branding, merchant settlement, and license state."
+    },
+    "/universities/{uniId}/members/{uid}": {
+      "schema": { "$ref": "#/entities/UniversityMember" },
+      "description": "Staff RBAC roles scoped to each university tenant."
+    },
+    "/universities/{uniId}/campaigns/{campaignId}": {
+      "schema": { "$ref": "#/entities/Campaign" },
+      "description": "University crowdfunding and Giving Day campaigns."
+    },
+    "/universities/{uniId}/peerPages/{peerId}": {
+      "schema": { "$ref": "#/entities/PeerPage" },
+      "description": "Peer-to-peer ambassador fundraiser pages."
+    },
+    "/universities/{uniId}/matchingPools/{poolId}": {
+      "schema": { "$ref": "#/entities/MatchingPool" },
+      "description": "Corporate and leadership matching gift pools."
+    },
+    "/universities/{uniId}/donations/{donationId}": {
+      "schema": { "$ref": "#/entities/Donation" },
+      "description": "Publicly readable tokenized gift ledger without raw card details or donor email/address PII."
+    },
+    "/universities/{uniId}/donorRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/DonorRecord" },
+      "description": "PII-isolated donor records for receipts and recurring donor retention."
+    },
+    "/universities/{uniId}/reminderLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ReminderLog" },
+      "description": "Automated email and SMS reminder dispatch logs."
+    },
+    "/universities/{uniId}/integrations/{integrationId}": {
+      "schema": { "$ref": "#/entities/CrmIntegration" },
+      "description": "University CRM integration configurations."
+    },
+    "/supportTickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Support queue between university admins and FundGrid platform owner."
+    }
+  }
+}
