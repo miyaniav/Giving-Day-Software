@@ -4,6 +4,8 @@ import './globals.css';
 import { FirebaseProvider } from '@/components/FirebaseProvider';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 
+const siteUrl = process.env.APP_URL || process.env.NEXT_PUBLIC_SITE_URL;
+
 const fraunces = Fraunces({
   subsets: ['latin'],
   weight: ['500', '600', '700'],
@@ -26,6 +28,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
+  ...(siteUrl ? { metadataBase: new URL(siteUrl) } : {}),
   title: 'FundGrid — University Fundraising & Giving Day Platform',
   description:
     'Multi-tenant university crowdfunding and Giving Day platform with USC as flagship institution, role-based administration, international multi-currency giving, and automated tax receipts.',
@@ -34,7 +37,9 @@ export const metadata: Metadata = {
     description:
       'Multi-tenant university crowdfunding and Giving Day platform with role-based portals, international FX giving, peer-to-peer tools, and automated IRS tax receipts.',
     type: 'website',
+    ...(siteUrl ? { url: siteUrl } : {}),
   },
+  ...(siteUrl ? { alternates: { canonical: '/' } } : {}),
   twitter: {
     card: 'summary_large_image',
     title: 'FundGrid — University Fundraising & Giving Day Platform',
